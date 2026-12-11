@@ -1,0 +1,5 @@
+apiVersion: v2
+name: catalog
+description: Šank catalog-service (ingredients, menu products, units and versioned recipes)
+type: application
+version: 0.1.0
