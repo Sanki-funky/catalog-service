@@ -125,3 +125,20 @@ Business code will go in `internal/domain` and `internal/usecase`, and PostgreSQ
 ```sh
 go test ./...
 ```
+
+## CI
+
+[.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) runs on every pull request and on every push to `main`:
+
+- **test:** `gofmt`, `go vet` and `go test -race`. It also lints and renders the Helm chart with its defaults and with the dev and prod values from the platform repo (`platform/deploy/environments/<env>/catalog-service.yaml`).
+- **build:** builds the Docker image. It isn't pushed anywhere yet.
+
+Run the same checks locally before pushing, from the workspace folder:
+
+```sh
+cd catalog-service
+test -z "$(gofmt -l .)" && go vet ./... && go test -race ./...
+helm lint helm --strict -f ../platform/deploy/environments/dev/catalog-service.yaml
+```
+
+Dependabot ([.github/dependabot.yml](.github/dependabot.yml)) opens weekly PRs that update the actions, Go modules and Docker base images.
