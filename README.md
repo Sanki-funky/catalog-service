@@ -142,7 +142,40 @@ To see only errors:
 go run ./cmd/api | jq 'select(.level == "ERROR")'
 ```
 
-## Endpoints
+## API
+
+The REST API is described in [api/openapi.yaml](api/openapi.yaml) (OpenAPI 3.1). So far it has:
+
+| Endpoint            | Purpose                                                        |
+| ------------------- | -------------------------------------------------------------- |
+| `POST /ingredients` | Add an ingredient: `{"name": "Oat milk", "unit": "ml"}`. Units are `g`, `ml` and `pcs`. |
+| `GET /ingredients`  | The tenant's ingredients, sorted by name: `{"items": [...]}`    |
+
+Every API request needs an `X-Tenant-ID` header with the tenant's UUID. Without it, or with an
+invalid one, the answer is `400`. This is temporary: once Keycloak is in place, the tenant comes from
+the login token. Each tenant only ever sees its own ingredients, and names are unique per tenant,
+ignoring case (`Milk` and `milk` clash, so the second gets `409`).
+
+```sh
+T=0193f3c2-1111-7000-8000-00000000000a
+curl -i -X POST http://localhost:8080/ingredients -H "X-Tenant-ID: $T" -d '{"name": "Oat milk", "unit": "ml"}'
+curl -s http://localhost:8080/ingredients -H "X-Tenant-ID: $T" | jq
+```
+
+Errors use the problem details format (RFC 9457) with `Content-Type: application/problem+json`:
+
+```json
+{"title": "Conflict", "status": 409, "detail": "an ingredient with this name already exists"}
+```
+
+`400` means the request itself is malformed (bad JSON, an unknown field, no tenant), `422` means a
+value breaks a rule (empty name, unknown unit), and `500` means something failed on our side: the
+details are in the log, never in the response. JSON fields are camelCase (`createdAt`).
+
+To view the spec, paste it into <https://editor.swagger.io>, or lint it with
+`docker run --rm -v "$PWD/api:/spec" redocly/cli lint /spec/openapi.yaml`.
+
+## Health and metrics
 
 | Endpoint            | Purpose                                                                                                                                                                   |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -163,13 +196,20 @@ Every request is logged with its method, path, route, status and duration. Healt
 ```text
 cmd/api/                    main: config, logger, wiring, signal handling, the migrate command
 internal/config/            environment variables -> Config
-internal/adapters/postgres/ connection pool, running migrations
-internal/web/httpapi/       routes, health, metrics, request logging, server lifecycle
+internal/domain/            entities and business rules (Ingredient, Unit); no SQL or HTTP
+internal/tenant/            the request's tenant in its context
+internal/usecase/           operations (create/list ingredients) and the repository interface they need
+internal/adapters/postgres/ connection pool, migrations, the repository implementation (SQL)
+internal/web/httpapi/       routes, tenant middleware, REST handlers, health, metrics, request logging, server lifecycle
+api/openapi.yaml            the REST API contract
 migrations/                 SQL migrations, embedded in the binary (see its README)
 helm/                       Helm chart: Deployment, Service, Postgres, smoke test (helm test)
 ```
 
-Business code will go in `internal/domain` and `internal/usecase`, and the database queries in `internal/adapters/postgres`, as described in the platform [development guide](https://github.com/Sanki-funky/platform/blob/main/docs/development.md).
+A request goes inward through the layers: the handler reads the JSON and calls the use case, the use
+case reads the tenant from the context, applies the domain rules and calls the repository interface,
+and the PostgreSQL adapter runs the SQL. See the platform
+[development guide](https://github.com/Sanki-funky/platform/blob/main/docs/development.md).
 
 ## Tests
 

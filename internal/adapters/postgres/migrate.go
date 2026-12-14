@@ -61,7 +61,7 @@ func Migrate(ctx context.Context, databaseURL string, fsys fs.FS, logger *slog.L
 	for _, result := range results {
 		logger.Info("migration applied",
 			slog.String("file", result.Source.Path),
-			slog.Duration("duration", result.Duration))
+			slog.Float64("duration_ms", float64(result.Duration.Microseconds())/1000))
 	}
 	if err != nil {
 		return fmt.Errorf("apply migrations: %w", err)

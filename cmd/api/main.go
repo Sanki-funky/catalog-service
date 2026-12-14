@@ -16,6 +16,7 @@ import (
 
 	"github.com/Sanki-funky/catalog-service/internal/adapters/postgres"
 	"github.com/Sanki-funky/catalog-service/internal/config"
+	"github.com/Sanki-funky/catalog-service/internal/usecase"
 	"github.com/Sanki-funky/catalog-service/internal/web/httpapi"
 	"github.com/Sanki-funky/catalog-service/migrations"
 )
@@ -73,9 +74,12 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	db := pool.Config().ConnConfig
 	logger.Info("database configured", slog.String("host", db.Host), slog.String("database", db.Database))
 
+	ingredients := usecase.NewIngredients(postgres.NewIngredientRepository(pool))
+
 	readiness := httpapi.NewReadiness(httpapi.Check{Name: "database", Run: pool.Ping})
 	metrics := httpapi.NewMetrics()
-	server := httpapi.NewServer(httpapi.NewRouter(logger, readiness, metrics), logger)
+	router := httpapi.NewRouter(logger, readiness, metrics, ingredients)
+	server := httpapi.NewServer(router, logger)
 
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
 	if err != nil {

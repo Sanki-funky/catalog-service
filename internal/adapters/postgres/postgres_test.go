@@ -8,6 +8,10 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+
 	"github.com/Sanki-funky/catalog-service/migrations"
 )
 
@@ -127,5 +131,31 @@ func TestConcurrentMigrationsTakeTurns(t *testing.T) {
 func TestCatalogMigrationsApply(t *testing.T) {
 	if err := Migrate(context.Background(), newTestDatabase(t), migrations.FS, discardLogger()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Every migration's Down part must undo its Up part: apply all, roll all
+// back, apply all again. This catches a broken Down before anyone needs it.
+func TestCatalogMigrationsRollBackAndReapply(t *testing.T) {
+	databaseURL := newTestDatabase(t)
+	ctx := context.Background()
+	connConfig, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := stdlib.OpenDB(*connConfig)
+	defer db.Close()
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 0); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
 	}
 }

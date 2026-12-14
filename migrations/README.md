@@ -12,20 +12,23 @@ go run ./cmd/api migrate
 ## Adding one
 
 Name the file `<version>_<what it does>.sql`, with the next free five-digit version, for example
-`00002_add_ingredient_category.sql`. Each file has an up part and a down part:
+`00002_create_products.sql`. Each file has an up part and a down part that undoes it:
 
 ```sql
 -- +goose Up
-CREATE TABLE ingredients (
+CREATE TABLE products (
     id         UUID PRIMARY KEY,
     tenant_id  UUID NOT NULL,
     name       TEXT NOT NULL
 );
-CREATE INDEX ingredients_tenant_id_idx ON ingredients (tenant_id);
+CREATE INDEX products_tenant_id_idx ON products (tenant_id);
 
 -- +goose Down
-DROP TABLE ingredients;
+DROP TABLE products;
 ```
+
+[00001_create_ingredients.sql](00001_create_ingredients.sql) is a real example. The tests apply
+every migration, roll them all back and apply them again, so a broken down part fails CI.
 
 Rules:
 
