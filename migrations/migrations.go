@@ -5,10 +5,7 @@ package migrations
 
 import "embed"
 
-// FS holds every file in this folder. goose only uses the ones named like
-// 00001_create_ingredients.sql and ignores the rest, such as this file and
-// README.md. (The pattern is * rather than *.sql because go:embed fails when
-// a pattern matches no file, which was true before the first migration.)
+// FS holds the migrations: the files named like 00001_create_ingredients.sql.
 //
-//go:embed *
+//go:embed *.sql
 var FS embed.FS
