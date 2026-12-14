@@ -21,6 +21,8 @@ security: []
 tags:
   - name: ingredients
     description: Things a bar or café buys and uses in its products.
+  - name: products
+    description: What the bar or café sells, such as a cappuccino.
 
 paths:
   /ingredients:
@@ -97,6 +99,80 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /products:
+    parameters:
+      - $ref: "#/components/parameters/TenantID"
+    get:
+      operationId: listProducts
+      tags: [products]
+      summary: List the tenant's products
+      description: All of the tenant's menu products, sorted by name, ignoring case.
+      responses:
+        "200":
+          description: The products.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductList"
+              example:
+                items:
+                  - id: 0193f3c2-3333-7000-8000-000000000001
+                    name: Cappuccino
+                    priceCents: 350
+                    createdAt: "2026-12-14T09:00:00.123456Z"
+                  - id: 0193f3c2-3333-7000-8000-000000000002
+                    name: Espresso
+                    priceCents: 180
+                    createdAt: "2026-12-14T09:01:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createProduct
+      tags: [products]
+      summary: Add a product
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewProduct"
+            example:
+              name: Cappuccino
+              priceCents: 350
+      responses:
+        "201":
+          description: The new product.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: The tenant already has a product with this name, ignoring case.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                title: Conflict
+                status: 409
+                detail: a product with this name already exists
+        "422":
+          description: The JSON is well-formed, but a value breaks a rule.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                title: Unprocessable Entity
+                status: 422
+                detail: "priceCents: must not be negative"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   parameters:
     TenantID:
@@ -157,6 +233,50 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Ingredient"
+
+    NewProduct:
+      type: object
+      additionalProperties: false
+      required: [name, priceCents]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: |
+            Unique within the tenant, ignoring case. Leading and trailing spaces
+            are removed, and runs of spaces inside become one space.
+        priceCents:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          description: The menu price in cents, so 350 is 3.50.
+
+    Product:
+      type: object
+      required: [id, name, priceCents, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: A UUIDv7, so ids sort by creation time.
+        name:
+          type: string
+        priceCents:
+          type: integer
+          description: The menu price in cents.
+        createdAt:
+          type: string
+          format: date-time
+
+    ProductList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Product"
 
     Problem:
       type: object
