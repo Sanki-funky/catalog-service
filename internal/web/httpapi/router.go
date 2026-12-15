@@ -11,7 +11,7 @@ import (
 )
 
 // NewRouter registers every route and wraps them in logging and metrics.
-func NewRouter(logger *slog.Logger, readiness *Readiness, metrics *Metrics, ingredients *usecase.Ingredients, products *usecase.Products) http.Handler {
+func NewRouter(logger *slog.Logger, readiness *Readiness, metrics *Metrics, ingredients *usecase.Ingredients, products *usecase.Products, recipes *usecase.Recipes) http.Handler {
 	mux := http.NewServeMux()
 
 	// Health and metrics don't belong to a tenant.
@@ -29,6 +29,10 @@ func NewRouter(logger *slog.Logger, readiness *Readiness, metrics *Metrics, ingr
 	productAPI := productHandlers{products: products, logger: logger}
 	mux.Handle("POST /products", requireTenant(http.HandlerFunc(productAPI.create)))
 	mux.Handle("GET /products", requireTenant(http.HandlerFunc(productAPI.list)))
+
+	recipeAPI := recipeHandlers{recipes: recipes, logger: logger}
+	mux.Handle("POST /products/{id}/recipe", requireTenant(http.HandlerFunc(recipeAPI.create)))
+	mux.Handle("GET /products/{id}/recipe", requireTenant(http.HandlerFunc(recipeAPI.get)))
 
 	return Instrument(mux, logger, metrics)
 }

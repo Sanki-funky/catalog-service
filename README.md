@@ -152,6 +152,8 @@ The REST API is described in [api/openapi.yaml](api/openapi.yaml) (OpenAPI 3.1).
 | `GET /ingredients`  | The tenant's ingredients, sorted by name: `{"items": [...]}`    |
 | `POST /products`    | Add a menu product: `{"name": "Cappuccino", "priceCents": 350}`. Prices are whole cents, 0 to 1000000. |
 | `GET /products`     | The tenant's products, sorted by name: `{"items": [...]}`       |
+| `POST /products/{id}/recipe` | Save a new recipe version: `{"lines": [{"ingredientId": "...", "quantity": 18}]}`. Quantities are whole numbers in the ingredient's unit. |
+| `GET /products/{id}/recipe`  | The latest recipe version, or `?version=N`. Each line has the ingredient's name and unit. |
 
 Every API request needs an `X-Tenant-ID` header with the tenant's UUID. Without it, or with an
 invalid one, the answer is `400`. This is temporary: once Keycloak is in place, the tenant comes from
@@ -164,6 +166,10 @@ curl -i -X POST http://localhost:8080/ingredients -H "X-Tenant-ID: $T" -d '{"nam
 curl -s http://localhost:8080/ingredients -H "X-Tenant-ID: $T" | jq
 curl -i -X POST http://localhost:8080/products -H "X-Tenant-ID: $T" -d '{"name": "Cappuccino", "priceCents": 350}'
 curl -s http://localhost:8080/products -H "X-Tenant-ID: $T" | jq
+P=<product id>; C=<coffee id>; M=<milk id>
+curl -i -X POST http://localhost:8080/products/$P/recipe -H "X-Tenant-ID: $T" \
+  -d "{\"lines\": [{\"ingredientId\": \"$C\", \"quantity\": 18}, {\"ingredientId\": \"$M\", \"quantity\": 150}]}"
+curl -s http://localhost:8080/products/$P/recipe -H "X-Tenant-ID: $T" | jq
 ```
 
 Errors use the problem details format (RFC 9457) with `Content-Type: application/problem+json`:
@@ -200,9 +206,9 @@ Every request is logged with its method, path, route, status and duration. Healt
 ```text
 cmd/api/                    main: config, logger, wiring, signal handling, the migrate command
 internal/config/            environment variables -> Config
-internal/domain/            entities and business rules (Ingredient, Unit, Product); no SQL or HTTP
+internal/domain/            entities and business rules (Ingredient, Unit, Product, Recipe); no SQL or HTTP
 internal/tenant/            the request's tenant in its context
-internal/usecase/           operations (create/list ingredients and products) and the repository interface they need
+internal/usecase/           operations (ingredients, products, recipe versions) and the repository interface they need
 internal/adapters/postgres/ connection pool, migrations, the repository implementation (SQL)
 internal/web/httpapi/       routes, tenant middleware, REST handlers, health, metrics, request logging, server lifecycle
 api/openapi.yaml            the REST API contract
