@@ -76,10 +76,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 
 	ingredients := usecase.NewIngredients(postgres.NewIngredientRepository(pool))
 	products := usecase.NewProducts(postgres.NewProductRepository(pool))
+	recipes := usecase.NewRecipes(postgres.NewRecipeRepository(pool))
 
 	readiness := httpapi.NewReadiness(httpapi.Check{Name: "database", Run: pool.Ping})
 	metrics := httpapi.NewMetrics()
-	router := httpapi.NewRouter(logger, readiness, metrics, ingredients, products)
+	router := httpapi.NewRouter(logger, readiness, metrics, ingredients, products, recipes)
 	server := httpapi.NewServer(router, logger)
 
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))

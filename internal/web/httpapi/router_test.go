@@ -20,6 +20,7 @@ type testAPI struct {
 	readiness *Readiness
 	repo      *memoryRepo
 	products  *memoryProductRepo
+	recipes   *memoryRecipeRepo
 	logs      *bytes.Buffer
 }
 
@@ -29,8 +30,10 @@ func newTestAPI(checks ...Check) testAPI {
 	readiness := NewReadiness(checks...)
 	repo := &memoryRepo{}
 	products := &memoryProductRepo{}
-	router := NewRouter(logger, readiness, NewMetrics(), usecase.NewIngredients(repo), usecase.NewProducts(products))
-	return testAPI{router, readiness, repo, products, logs}
+	recipes := &memoryRecipeRepo{products: products, ingredients: repo}
+	router := NewRouter(logger, readiness, NewMetrics(),
+		usecase.NewIngredients(repo), usecase.NewProducts(products), usecase.NewRecipes(recipes))
+	return testAPI{router, readiness, repo, products, recipes, logs}
 }
 
 func (api testAPI) do(method, path string) *httptest.ResponseRecorder {
