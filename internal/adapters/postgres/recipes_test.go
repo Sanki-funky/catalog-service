@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,5 +161,64 @@ func TestRecipeTenantsAreIsolated(t *testing.T) {
 	var invalid *domain.ValidationError
 	if !errors.As(err, &invalid) {
 		t.Errorf("other tenant's ingredients: err = %v, want a ValidationError", err)
+	}
+}
+
+// Saves for the same product at the same moment take turns on the product
+// row lock: every one succeeds, and each gets its own version.
+func TestConcurrentRecipeSavesGetDistinctVersions(t *testing.T) {
+	f := newRecipeFixture(t)
+	ctx := context.Background()
+	const saves = 5
+
+	recipes := make([]domain.Recipe, saves)
+	for i := range recipes {
+		recipes[i] = f.newRecipe(t, 10+i)
+	}
+	versions := make([]int, saves)
+	errs := make([]error, saves)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range saves {
+		wg.Go(func() {
+			<-start // release all goroutines together
+			saved, err := f.recipes.Create(ctx, recipes[i])
+			versions[i], errs[i] = saved.Version, err
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("save %d: %v", i, err)
+		}
+	}
+	slices.Sort(versions)
+	if want := []int{1, 2, 3, 4, 5}; !slices.Equal(versions, want) {
+		t.Errorf("versions = %v, want %v", versions, want)
+	}
+	latest, err := f.recipes.Get(ctx, f.tenantID, f.product.ID, 0)
+	if err != nil || latest.Version != saves {
+		t.Errorf("latest = version %d, %v; want version %d", latest.Version, err, saves)
+	}
+}
+
+// The CHECK constraint is a second line of defence behind the domain rules.
+// The failed save also leaves nothing behind: the recipe row was inserted
+// before the bad line, and the transaction rolls it back.
+func TestDatabaseRejectsAZeroQuantity(t *testing.T) {
+	f := newRecipeFixture(t)
+	ctx := context.Background()
+	recipe := f.newRecipe(t, 18)
+	recipe.Lines[1].Quantity = 0
+
+	_, err := f.recipes.Create(ctx, recipe)
+	var invalid *domain.ValidationError
+	if err == nil || errors.As(err, &invalid) || errors.Is(err, domain.ErrRecipeChanged) {
+		t.Fatalf("err = %v, want a check constraint error", err)
+	}
+	if _, err := f.recipes.Get(ctx, f.tenantID, f.product.ID, 0); !errors.Is(err, domain.ErrRecipeNotFound) {
+		t.Errorf("after the failed save: err = %v, want ErrRecipeNotFound (nothing saved)", err)
 	}
 }
