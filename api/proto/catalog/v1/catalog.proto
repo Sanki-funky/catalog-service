@@ -1,0 +1,63 @@
+// catalog-service's gRPC API, for other services inside the cluster. The
+// frontend uses the REST API in api/openapi.yaml instead.
+//
+// Every call needs the x-tenant-id metadata key with the tenant's UUID, the
+// same as the X-Tenant-ID header of the REST API, until service tokens from
+// Keycloak replace it.
+//
+// After changing this file, regenerate the Go code: go generate ./api/...
+// Only add fields and calls; never change or reuse a field number. A breaking
+// change gets a new package, sank.catalog.v2.
+syntax = "proto3";
+
+package sank.catalog.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Sanki-funky/catalog-service/api/proto/catalog/v1;catalogv1";
+
+// RecipeService reads recipe versions. Inventory uses it to know which
+// ingredients a sold product used.
+service RecipeService {
+  // GetRecipe returns one version of a product's recipe.
+  //
+  // Errors:
+  //   INVALID_ARGUMENT  x-tenant-id or product_id is missing or not a UUID,
+  //                     or version is negative.
+  //   NOT_FOUND         the tenant has no such product, or the product has
+  //                     no such recipe version (or no recipe yet).
+  //   UNAVAILABLE       catalog can't answer right now; try again later.
+  rpc GetRecipe(GetRecipeRequest) returns (GetRecipeResponse);
+}
+
+message GetRecipeRequest {
+  // The product's UUID.
+  string product_id = 1;
+  // The recipe version, starting at 1. 0 means the latest version. A
+  // consumer processing a sale should always name the version the sale used.
+  int32 version = 2;
+}
+
+message GetRecipeResponse {
+  Recipe recipe = 1;
+}
+
+// Recipe is one version of what a product is made of. Versions never change
+// once saved: editing a recipe in catalog saves version N+1.
+message Recipe {
+  string id = 1;
+  string product_id = 2;
+  int32 version = 3;
+  repeated RecipeLine lines = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+// RecipeLine is how much of one ingredient one product uses.
+message RecipeLine {
+  string ingredient_id = 1;
+  string ingredient_name = 2;
+  // "g", "ml" or "pcs".
+  string unit = 3;
+  // A whole number in the ingredient's unit, always 1 or more.
+  int64 quantity = 4;
+}

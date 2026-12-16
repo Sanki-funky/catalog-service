@@ -109,6 +109,7 @@ Settings come from environment variables. Every one is optional and has a workin
 | Variable           | Default | Meaning                                                 |
 | ------------------ | ------- | ------------------------------------------------------- |
 | `PORT`             | `8080`  | HTTP port for the API, health checks and metrics        |
+| `GRPC_PORT`        | `9080`  | gRPC port, for other services in the cluster. Must differ from `PORT` |
 | `LOG_LEVEL`        | `info`  | Minimum log level: `debug`, `info`, `warn` or `error`   |
 | `SHUTDOWN_TIMEOUT` | `10s`   | How long in-flight requests get to finish after SIGTERM |
 | `DATABASE_URL`     | `postgres://catalog:catalog@localhost:5433/catalog_db?sslmode=disable` | PostgreSQL connection URL. It holds the password, so it is never logged |
@@ -185,6 +186,49 @@ details are in the log, never in the response. JSON fields are camelCase (`creat
 To view the spec, paste it into <https://editor.swagger.io>, or lint it with
 `docker run --rm -v "$PWD/api:/spec" redocly/cli lint /spec/openapi.yaml`.
 
+## gRPC API
+
+Other services in the cluster call catalog over gRPC; the frontend uses REST. The contract is
+[api/proto/catalog/v1/catalog.proto](api/proto/catalog/v1/catalog.proto), served on `GRPC_PORT`
+(`9080`). So far it has one call:
+
+| Call | Purpose |
+| ---- | ------- |
+| `sank.catalog.v1.RecipeService/GetRecipe` | One version of a product's recipe (`version` 0 is the latest). inventory-service uses it to deduct a sale's ingredients. |
+
+Every call needs the `x-tenant-id` metadata, the gRPC counterpart of the `X-Tenant-ID` header. Errors
+are gRPC status codes: `INVALID_ARGUMENT` (no tenant, a bad id, a negative version), `NOT_FOUND`
+(no such product or recipe version) and `UNAVAILABLE` (try again later; the details are in the log).
+
+The server also has the standard [health service](https://grpc.io/docs/guides/health-checking/),
+which answers `NOT_SERVING` once shutdown starts, and reflection, so
+[grpcurl](https://github.com/fullstorydev/grpcurl) can call it without the `.proto` file:
+
+```sh
+grpcurl -plaintext localhost:9080 list
+grpcurl -plaintext -H "x-tenant-id: $T" -d "{\"product_id\": \"$P\", \"version\": 1}" \
+  localhost:9080 sank.catalog.v1.RecipeService/GetRecipe
+grpcurl -plaintext localhost:9080 grpc.health.v1.Health/Check
+```
+
+Every call is logged with its method, status code and duration.
+
+### Changing the contract
+
+The Go code generated from the `.proto` file is committed next to it, in the package `catalogv1`.
+Other services import it from this module, at a tagged version:
+`go get github.com/Sanki-funky/catalog-service@<version>`. After changing `catalog.proto`, regenerate
+it with [protoc](https://protobuf.dev/installation/) and its Go plugins installed:
+
+```sh
+go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
+go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
+go generate ./api/...
+```
+
+Only add fields and calls; never change or reuse a field number, because other services may still
+use the old one. A breaking change gets a new package, `sank.catalog.v2`.
+
 ## Health and metrics
 
 | Endpoint            | Purpose                                                                                                                                                                   |
@@ -211,7 +255,9 @@ internal/tenant/            the request's tenant in its context
 internal/usecase/           operations (ingredients, products, recipe versions) and the repository interface they need
 internal/adapters/postgres/ connection pool, migrations, the repository implementation (SQL)
 internal/web/httpapi/       routes, tenant middleware, REST handlers, health, metrics, request logging, server lifecycle
+internal/web/grpcapi/       gRPC handlers, tenant and logging interceptors, gRPC health, server lifecycle
 api/openapi.yaml            the REST API contract
+api/proto/catalog/v1/       the gRPC contract (catalog.proto) and the Go code generated from it
 migrations/                 SQL migrations, embedded in the binary (see its README)
 helm/                       Helm chart: Deployment, Service, Postgres, smoke test (helm test)
 ```
