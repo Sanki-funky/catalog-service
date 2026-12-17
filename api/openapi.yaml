@@ -23,6 +23,10 @@ tags:
     description: Things a bar or café buys and uses in its products.
   - name: products
     description: What the bar or café sells, such as a cappuccino.
+  - name: recipes
+    description: |
+      Which ingredients a product uses, and how much. Recipes are versioned:
+      saving one adds a new version, and old versions never change.
 
 paths:
   /ingredients:
@@ -173,6 +177,105 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /products/{id}/recipe:
+    parameters:
+      - $ref: "#/components/parameters/TenantID"
+      - name: id
+        in: path
+        required: true
+        description: The product's id.
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getRecipe
+      tags: [recipes]
+      summary: Get a product's recipe
+      description: The latest version, or the one named by `version`. Lines are sorted by ingredient name.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          description: A specific version. Without it, the latest one.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: The recipe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+              example:
+                id: 0193f3c2-4444-7000-8000-000000000001
+                productId: 0193f3c2-3333-7000-8000-000000000001
+                version: 1
+                lines:
+                  - ingredientId: 0193f3c2-2222-7000-8000-000000000001
+                    ingredientName: Coffee beans
+                    unit: g
+                    quantity: 18
+                  - ingredientId: 0193f3c2-2222-7000-8000-000000000002
+                    ingredientName: Milk
+                    unit: ml
+                    quantity: 150
+                createdAt: "2026-12-14T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/RecipeNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createRecipe
+      tags: [recipes]
+      summary: Save a new version of a product's recipe
+      description: |
+        The first save is version 1, the next one version 2, and so on.
+        Earlier versions stay as they were.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewRecipe"
+            example:
+              lines:
+                - ingredientId: 0193f3c2-2222-7000-8000-000000000001
+                  quantity: 18
+                - ingredientId: 0193f3c2-2222-7000-8000-000000000002
+                  quantity: 150
+      responses:
+        "201":
+          description: The new recipe version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/RecipeNotFound"
+        "409":
+          description: Another request saved a version of this recipe at the same moment. Try again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: A line breaks a rule, or names an ingredient the tenant doesn't have.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                title: Unprocessable Entity
+                status: 422
+                detail: "lines[1].ingredientId: no such ingredient"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   parameters:
     TenantID:
@@ -278,6 +381,62 @@ components:
           items:
             $ref: "#/components/schemas/Product"
 
+    NewRecipe:
+      type: object
+      additionalProperties: false
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Each ingredient at most once.
+          items:
+            type: object
+            additionalProperties: false
+            required: [ingredientId, quantity]
+            properties:
+              ingredientId:
+                type: string
+                format: uuid
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 100000
+                description: In the ingredient's unit (g, ml or pcs).
+
+    Recipe:
+      type: object
+      required: [id, productId, version, lines, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        productId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        lines:
+          type: array
+          items:
+            type: object
+            required: [ingredientId, ingredientName, unit, quantity]
+            properties:
+              ingredientId:
+                type: string
+                format: uuid
+              ingredientName:
+                type: string
+              unit:
+                $ref: "#/components/schemas/Unit"
+              quantity:
+                type: integer
+        createdAt:
+          type: string
+          format: date-time
+
     Problem:
       type: object
       description: An error, in the problem details format (RFC 9457).
@@ -293,6 +452,16 @@ components:
           description: What went wrong, readable by a person.
 
   responses:
+    RecipeNotFound:
+      description: The tenant has no such product, or the product has no recipe (or not that version).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            title: Not Found
+            status: 404
+            detail: recipe not found
     BadRequest:
       description: The X-Tenant-ID header is missing or invalid, or the body isn't valid JSON of the right shape.
       content:

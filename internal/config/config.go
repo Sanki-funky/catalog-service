@@ -19,6 +19,10 @@ import (
 // own, so they can all run side by side on one machine.
 const DefaultPort = 8080
 
+// DefaultGRPCPort is the gRPC port when GRPC_PORT is unset: the HTTP port
+// plus 1000, a pattern the other services can follow.
+const DefaultGRPCPort = 9080
+
 // DefaultDatabaseURL points at the local Postgres container from the README.
 const DefaultDatabaseURL = "postgres://catalog:catalog@localhost:5433/catalog_db?sslmode=disable"
 
@@ -26,6 +30,9 @@ const DefaultDatabaseURL = "postgres://catalog:catalog@localhost:5433/catalog_db
 type Config struct {
 	// Port is the HTTP port for the API, health checks and metrics. PORT, default DefaultPort.
 	Port int
+	// GRPCPort is the port of the gRPC API, which other services in the
+	// cluster call. GRPC_PORT, default DefaultGRPCPort.
+	GRPCPort int
 	// LogLevel is the minimum level written to the log. LOG_LEVEL, default info.
 	LogLevel slog.Level
 	// ShutdownTimeout is how long in-flight requests get to finish after
@@ -48,9 +55,13 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	r := reader{lookup: lookup}
 	cfg := Config{
 		Port:            read(&r, "PORT", DefaultPort, parsePort),
+		GRPCPort:        read(&r, "GRPC_PORT", DefaultGRPCPort, parsePort),
 		LogLevel:        read(&r, "LOG_LEVEL", slog.LevelInfo, parseLevel),
 		ShutdownTimeout: read(&r, "SHUTDOWN_TIMEOUT", 10*time.Second, parsePositiveDuration),
 		DatabaseURL:     readSecret(&r, "DATABASE_URL", DefaultDatabaseURL, parseDatabaseURL),
+	}
+	if cfg.Port == cfg.GRPCPort {
+		r.errs = append(r.errs, fmt.Errorf("PORT and GRPC_PORT must differ, both are %d", cfg.Port))
 	}
 	return cfg, errors.Join(r.errs...)
 }

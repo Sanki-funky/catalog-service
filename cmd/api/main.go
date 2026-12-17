@@ -12,11 +12,13 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/Sanki-funky/catalog-service/internal/adapters/postgres"
 	"github.com/Sanki-funky/catalog-service/internal/config"
 	"github.com/Sanki-funky/catalog-service/internal/usecase"
+	"github.com/Sanki-funky/catalog-service/internal/web/grpcapi"
 	"github.com/Sanki-funky/catalog-service/internal/web/httpapi"
 	"github.com/Sanki-funky/catalog-service/migrations"
 )
@@ -63,8 +65,8 @@ func newLogger(level slog.Level) *slog.Logger {
 	return slog.New(handler).With(slog.String("service", serviceName))
 }
 
-// serve wires the service together and serves HTTP. Each dependency is
-// created here, and its health is added to the readiness checks.
+// serve wires the service together and serves HTTP and gRPC. Each dependency
+// is created here, and its health is added to the readiness checks.
 func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -76,15 +78,37 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 
 	ingredients := usecase.NewIngredients(postgres.NewIngredientRepository(pool))
 	products := usecase.NewProducts(postgres.NewProductRepository(pool))
+	recipes := usecase.NewRecipes(postgres.NewRecipeRepository(pool))
 
 	readiness := httpapi.NewReadiness(httpapi.Check{Name: "database", Run: pool.Ping})
 	metrics := httpapi.NewMetrics()
-	router := httpapi.NewRouter(logger, readiness, metrics, ingredients, products)
+	router := httpapi.NewRouter(logger, readiness, metrics, ingredients, products, recipes)
 	server := httpapi.NewServer(router, logger)
 
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
 	if err != nil {
 		return err
 	}
+
+	// gRPC, for other services in the cluster, runs next to the HTTP server
+	// on its own port and stops after it.
+	grpcListener, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.GRPCPort))
+	if err != nil {
+		_ = listener.Close()
+		return err
+	}
+	grpcServer := grpcapi.NewServer(logger, recipes)
+	grpcCtx, stopGRPC := context.WithCancel(ctx)
+	var grpcDone sync.WaitGroup
+	grpcDone.Go(func() {
+		if err := grpcServer.Serve(grpcCtx, grpcListener, cfg.ShutdownTimeout); err != nil {
+			logger.Error("gRPC server stopped with an error", slog.Any("error", err))
+		}
+	})
+	defer func() {
+		stopGRPC()
+		grpcDone.Wait()
+	}()
+
 	return httpapi.Serve(ctx, server, listener, readiness, cfg.ShutdownTimeout, logger)
 }

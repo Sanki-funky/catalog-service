@@ -21,6 +21,7 @@ func TestDefaultsWhenNothingIsSet(t *testing.T) {
 	}
 	want := Config{
 		Port:            DefaultPort,
+		GRPCPort:        DefaultGRPCPort,
 		LogLevel:        slog.LevelInfo,
 		ShutdownTimeout: 10 * time.Second,
 		DatabaseURL:     DefaultDatabaseURL,
@@ -33,6 +34,7 @@ func TestDefaultsWhenNothingIsSet(t *testing.T) {
 func TestReadsValuesFromEnvironment(t *testing.T) {
 	cfg, err := FromLookup(env(map[string]string{
 		"PORT":             "9090",
+		"GRPC_PORT":        "9091",
 		"LOG_LEVEL":        "DEBUG",
 		"SHUTDOWN_TIMEOUT": "30s",
 		"DATABASE_URL":     "postgresql://app:pw@catalog-db:5432/catalog_db",
@@ -42,6 +44,7 @@ func TestReadsValuesFromEnvironment(t *testing.T) {
 	}
 	want := Config{
 		Port:            9090,
+		GRPCPort:        9091,
 		LogLevel:        slog.LevelDebug,
 		ShutdownTimeout: 30 * time.Second,
 		DatabaseURL:     "postgresql://app:pw@catalog-db:5432/catalog_db",
@@ -97,5 +100,12 @@ func TestInvalidDatabaseURLErrorHidesThePassword(t *testing.T) {
 		if strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("error %q contains the password", err)
 		}
+	}
+}
+
+func TestPortsMustDiffer(t *testing.T) {
+	_, err := FromLookup(env(map[string]string{"PORT": "9080"}))
+	if err == nil || !strings.Contains(err.Error(), "GRPC_PORT") {
+		t.Errorf("err = %v, want one about PORT and GRPC_PORT", err)
 	}
 }
