@@ -227,12 +227,16 @@ TEST_DATABASE_URL=postgres://catalog:catalog@localhost:5433/catalog_db?sslmode=d
 Each test creates its own empty database on that server and drops it at the end, so the data in
 `catalog_db` is never touched.
 
-## CI
+## CI/CD
 
-[.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) runs on every pull request and on every push to `main`:
+[.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) runs on every pull request, on every push to `main` (a merged PR) and when started by hand. The whole plan is in `platform/docs/deployment.md`.
 
 - **test:** `gofmt`, `go vet` and `go test -race`, with a Postgres service container for the database tests. It also lints and renders the Helm chart with its defaults and with the dev and prod values from the platform repo (`platform/deploy/environments/<env>/catalog-service.yaml`).
-- **build:** builds the Docker image. It isn't pushed anywhere yet.
+- **build:** builds the Docker image. On a PR the image is thrown away. On `main` it's pushed to Artifact Registry as `catalog-service:<commit SHA>`.
+- **deploy-dev** (only on `main`): installs that image into namespace `dev` on GKE with `helm upgrade --install`, using `platform/deploy/environments/dev/catalog-service.yaml`, then runs `helm test`.
+- **deploy-prod** (only when started by hand): **Actions → this workflow → Run workflow** on `main`. It deploys an image that's already in the registry to namespace `prod`, with the prod values. Leave `image_tag` empty to deploy the current commit, or give an older full commit SHA to roll back. The job waits until the other teammate approves it in the `prod` environment.
+
+GitHub logs in to Google Cloud without stored keys (Workload Identity Federation). The IDs it needs are organization variables, set from the Terraform output in `platform/infra/terraform`.
 
 Run the same checks locally before pushing, from the workspace folder:
 
