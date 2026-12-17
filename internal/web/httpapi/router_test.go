@@ -19,6 +19,7 @@ type testAPI struct {
 	handler   http.Handler
 	readiness *Readiness
 	repo      *memoryRepo
+	products  *memoryProductRepo
 	logs      *bytes.Buffer
 }
 
@@ -27,8 +28,9 @@ func newTestAPI(checks ...Check) testAPI {
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	readiness := NewReadiness(checks...)
 	repo := &memoryRepo{}
-	router := NewRouter(logger, readiness, NewMetrics(), usecase.NewIngredients(repo))
-	return testAPI{router, readiness, repo, logs}
+	products := &memoryProductRepo{}
+	router := NewRouter(logger, readiness, NewMetrics(), usecase.NewIngredients(repo), usecase.NewProducts(products))
+	return testAPI{router, readiness, repo, products, logs}
 }
 
 func (api testAPI) do(method, path string) *httptest.ResponseRecorder {
